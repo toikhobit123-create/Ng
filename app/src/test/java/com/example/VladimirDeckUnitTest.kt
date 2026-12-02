@@ -88,7 +88,8 @@ class VladimirDeckUnitTest {
             "card_huyet_thuat",
             "card_thuong_vu_huyet_sac",
             "card_ho_mau",
-            "card_thuy_trieu_mau"
+            "card_thuy_trieu_mau",
+            "card_vladimir_truyen_mau"
         )
         (expectedIds + relatedSkillIds).forEach { id ->
             val card = CardCatalog.findCardOrNull(id)
@@ -144,6 +145,20 @@ class VladimirDeckUnitTest {
         val afterEmptyEnemyPlay = CombatEngine.playCardFromHand(emptyEnemyState, vladNoEnemy.instanceId, targetUnitId = null)
         assertTrue(afterEmptyEnemyPlay.playerBoard.any { it.template.id == "card_vladimir" })
         assertTrue(afterEmptyEnemyPlay.spellStack.isEmpty())
+
+        // Playing Vladimir with no allies on board (or only a landmark) even when enemy exists -> summons directly without Play skill
+        val vladNoAlly = RoundEngine.createHandInstance(CardCatalog.getCard("card_vladimir"))
+        val landmark = UnitOnBoard("lm1", CardCatalog.getCard("card_bieu_tuong_bao_to"), true, 0, 1, 1, emptySet())
+        val emptyAllyState = vladState(
+            playerMana = 5,
+            playerBoard = listOf(landmark),
+            enemyBoard = listOf(enemy)
+        ).copy(playerHand = listOf(vladNoAlly))
+        val afterEmptyAllyPlay = CombatEngine.playCardFromHand(emptyAllyState, vladNoAlly.instanceId, targetUnitId = "|e1")
+        assertTrue(afterEmptyAllyPlay.playerBoard.any { it.template.id == "card_vladimir" })
+        assertTrue("Vladimir Play skill must NOT trigger without ally targets", afterEmptyAllyPlay.spellStack.isEmpty())
+        assertEquals(PriorityHolder.ENEMY, afterEmptyAllyPlay.priorityHolder)
+        assertEquals(4, afterEmptyAllyPlay.enemyBoard.first { it.instanceId == "e1" }.health)
     }
 
     @Test
@@ -400,29 +415,68 @@ class VladimirDeckUnitTest {
     }
 
     @Test
-    fun `huyet thuat thuy trieu mau deals unit count spell damage to target and equal damage to player nexus`() {
-        val ally1 = UnitOnBoard("a1", CardCatalog.getCard("card_badgerbear"), false, 4, 4, 4, emptySet())
-        val ally2 = UnitOnBoard("a2", CardCatalog.getCard("card_huyet_do"), false, 2, 3, 3, emptySet())
-        val landmark = UnitOnBoard("lm1", CardCatalog.getCard("card_bieu_tuong_bao_to"), false, 0, 1, 1, emptySet())
-        val enemy = UnitOnBoard("e1", CardCatalog.getCard("card_avarosan_hearthguard"), true, 5, 5, 5, emptySet())
-        val huyetThuat = RoundEngine.createHandInstance(CardCatalog.getCard("card_huyet_thuat"))
+    fun `huyet thuat thuy trieu mau damages selected allies and scales damage to any target and own nexus`() {
+        val ally1 = UnitOnBoard("a1", CardCatalog.getCard("card_badgerbear"), true, 4, 5, 5, emptySet())
+        val ally2 = UnitOnBoard("a2", CardCatalog.getCard("card_huyet_do"), true, 2, 5, 5, emptySet())
+        val ally3 = UnitOnBoard("a3", CardCatalog.getCard("card_ruthless_boar"), true, 3, 5, 5, emptySet())
+        val ally4 = UnitOnBoard("a4", CardCatalog.getCard("card_vladimir"), true, 5, 5, 5, emptySet())
+        val enemy = UnitOnBoard("e1", CardCatalog.getCard("card_avarosan_hearthguard"), false, 5, 10, 10, emptySet())
+        val huyetThuat1 = RoundEngine.createHandInstance(CardCatalog.getCard("card_huyet_thuat"))
+        val huyetThuat2 = RoundEngine.createHandInstance(CardCatalog.getCard("card_huyet_thuat"))
 
-        // 3 non-landmark units on board (ally1, ally2, enemy; landmark excluded) -> 3 spell damage
-        val state = vladState(
+        // 1. With Luden's Tempest (+1 spell/skill damage) and 4 selected allies:
+        // perAllyDmg = 2 -> deals 2 to each of the 4 allies, and 4 * 2 = 8 to Enemy Nexus AND 8 to Player Nexus!
+        val ludenState = vladState(
             starLevel = 2,
             playerNexusHp = 25,
             enemyNexusHp = 30,
-            playerBoard = listOf(ally1, ally2, landmark),
+            playerBoard = listOf(ally1, ally2, ally3, ally4),
             enemyBoard = listOf(enemy)
-        ).copy(playerHand = listOf(huyetThuat))
+        ).copy(
+            equippedRelics = listOf(CardCatalog.getRelic("R0017")),
+            playerHand = listOf(huyetThuat1)
+        )
 
-        val queued = CombatEngine.playCardFromHand(state, huyetThuat.instanceId, targetUnitId = "card_thuy_trieu_mau|e1")
-        assertEquals(1, queued.spellStack.size)
-        assertEquals("card_thuy_trieu_mau", queued.spellStack.first().card.id)
+        val queuedLuden = CombatEngine.playCardFromHand(
+            ludenState,
+            huyetThuat1.instanceId,
+            targetUnitId = "card_thuy_trieu_mau|a1,a2,a3,a4|ENEMY_NEXUS"
+        )
+        assertEquals(1, queuedLuden.spellStack.size)
+        assertEquals("card_thuy_trieu_mau", queuedLuden.spellStack.first().card.id)
 
-        val resolved = CombatEngine.resolveSpellStack(queued)
-        assertEquals(2, resolved.enemyBoard.first { it.instanceId == "e1" }.health)
-        assertEquals(22, resolved.playerNexusHp)
+        val oracleLuden = OracleEyeSimulator.simulate(queuedLuden)
+        assertNotNull(oracleLuden)
+        assertEquals(3, oracleLuden!!.playerUnitOutcomes["a1"]?.projectedHealth)
+        assertEquals(3, oracleLuden.playerUnitOutcomes["a4"]?.projectedHealth)
+
+        val resolvedLuden = CombatEngine.resolveSpellStack(queuedLuden)
+        listOf("a1", "a2", "a3", "a4").forEach { id ->
+            assertEquals(3, resolvedLuden.playerBoard.first { it.instanceId == id }.health)
+        }
+        assertEquals(21, resolvedLuden.enemyNexusHp) // 30 - 8 (Thủy Triều Máu) - 1 (Huyết Đồ sống sót) = 21
+        assertEquals(17, resolvedLuden.playerNexusHp) // 25 - 8 = 17
+
+        // 2. Without spell bonus, selecting 2 allies deals 1 dmg to each selected ally, 2 to enemy unit e1, and 2 to Player Nexus
+        val plainState = vladState(
+            starLevel = 2,
+            playerNexusHp = 20,
+            enemyNexusHp = 30,
+            playerBoard = listOf(ally1, ally2),
+            enemyBoard = listOf(enemy)
+        ).copy(playerHand = listOf(huyetThuat2))
+
+        val resolvedUnitHit = CombatEngine.resolveSpellStack(
+            CombatEngine.playCardFromHand(
+                plainState,
+                huyetThuat2.instanceId,
+                targetUnitId = "card_thuy_trieu_mau|a1,a2|e1"
+            )
+        )
+        assertEquals(4, resolvedUnitHit.playerBoard.first { it.instanceId == "a1" }.health)
+        assertEquals(4, resolvedUnitHit.playerBoard.first { it.instanceId == "a2" }.health)
+        assertEquals(8, resolvedUnitHit.enemyBoard.first { it.instanceId == "e1" }.health)
+        assertEquals(18, resolvedUnitHit.playerNexusHp)
     }
 
     @Test
@@ -601,5 +655,200 @@ class VladimirDeckUnitTest {
         val afterFullBoardPlay = CombatEngine.playCardFromHand(fullBoardState, vladFullBoard.instanceId)
         assertEquals(6, afterFullBoardPlay.playerBoard.size)
         assertEquals(1, afterFullBoardPlay.playerHand.count { it.template.id == "card_huyet_thuat" })
+    }
+
+    @Test
+    fun `ho mau returns confirmed attacker and defending blocker to bench during combat block phase`() {
+        // 1. Player attacked and enemy confirmed block (blockCommitted = true, priorityHolder = PLAYER):
+        // Casting Hồ Máu on attacking ally a1 returns a1 to bench (removed from attackingUnitIds & blockPairings)
+        val attacker = UnitOnBoard("a1", CardCatalog.getCard("card_badgerbear"), true, 4, 4, 4, emptySet())
+        val enemyBlocker = UnitOnBoard("e1", CardCatalog.getCard("card_avarosan_hearthguard"), false, 5, 5, 5, emptySet())
+        val hoMauAttacker = RoundEngine.createHandInstance(CardCatalog.getCard("card_huyet_thuat"))
+        val attackBlockState = vladState(
+            starLevel = 2,
+            playerNexusHp = 25,
+            playerBoard = listOf(attacker),
+            enemyBoard = listOf(enemyBlocker)
+        ).copy(
+            phase = CombatPhase.COMBAT_DECLARE_BLOCK_PHASE,
+            priorityHolder = PriorityHolder.PLAYER,
+            playerInitiatedCombat = true,
+            blockCommitted = true,
+            attackingUnitIds = listOf("a1"),
+            blockPairings = mapOf("a1" to "e1"),
+            confirmedBlockedAttackerIds = setOf("a1"),
+            playerHand = listOf(hoMauAttacker)
+        )
+
+        val queuedAtk = CombatEngine.playCardFromHand(attackBlockState, hoMauAttacker.instanceId, targetUnitId = "card_ho_mau|a1")
+        assertEquals(1, queuedAtk.spellStack.size)
+        val resolvedAtk = CombatEngine.resolveSpellStack(queuedAtk)
+        assertFalse(resolvedAtk.attackingUnitIds.contains("a1"))
+        assertTrue(resolvedAtk.blockPairings.isEmpty())
+        val returnedAttacker = resolvedAtk.playerBoard.first { it.instanceId == "a1" }
+        assertTrue(returnedAttacker.hasSpellShield)
+        assertEquals(4, returnedAttacker.health)
+
+        // 2. Enemy is attacking and player assigned defender p_blk (even if locked by Challenger or uncommitted):
+        // Casting Hồ Máu on p_blk returns p_blk to bench with SpellShield and keeps Ghost Block when committed!
+        val enemyAtk = UnitOnBoard("ea1", CardCatalog.getCard("card_badgerbear"), false, 4, 4, 4, setOf(Keyword.CHALLENGER))
+        val defender = UnitOnBoard("p_blk", CardCatalog.getCard("card_huyet_do"), true, 2, 3, 3, emptySet())
+        val hoMauDefender = RoundEngine.createHandInstance(CardCatalog.getCard("card_huyet_thuat"))
+        val defendState = vladState(
+            starLevel = 2,
+            playerNexusHp = 25,
+            playerBoard = listOf(defender),
+            enemyBoard = listOf(enemyAtk)
+        ).copy(
+            phase = CombatPhase.COMBAT_DECLARE_BLOCK_PHASE,
+            priorityHolder = PriorityHolder.PLAYER,
+            playerInitiatedCombat = false,
+            blockCommitted = false,
+            attackingUnitIds = listOf("ea1"),
+            blockPairings = mapOf("ea1" to "p_blk"),
+            confirmedBlockedAttackerIds = setOf("ea1"),
+            lockedBlockAttackerIds = setOf("ea1"),
+            playerHand = listOf(hoMauDefender)
+        )
+
+        val queuedDef = CombatEngine.playCardFromHand(defendState, hoMauDefender.instanceId, targetUnitId = "card_ho_mau|p_blk")
+        val resolvedDef = CombatEngine.resolveSpellStack(queuedDef)
+        assertFalse(resolvedDef.blockPairings.containsValue("p_blk"))
+        assertFalse(resolvedDef.lockedBlockAttackerIds.contains("ea1"))
+        assertTrue(resolvedDef.confirmedBlockedAttackerIds.contains("ea1"))
+        assertTrue(resolvedDef.playerBoard.first { it.instanceId == "p_blk" }.hasSpellShield)
+
+        // Finishing combat with Ghost Block leaves player Nexus unharmed (25 -> 20 from Hồ Máu only)
+        val afterCombat = CombatResolutionEngine.finishEnemyAttackCombat(resolvedDef)
+        assertEquals(20, afterCombat.playerNexusHp)
+        assertEquals(3, afterCombat.playerBoard.first { it.instanceId == "p_blk" }.health)
+    }
+
+    @Test
+    fun `vladimir self nexus damage spells execute normally at 1 HP without dropping below 1 HP`() {
+        val ally1 = UnitOnBoard("a1", CardCatalog.getCard("card_badgerbear"), true, 4, 5, 5, emptySet())
+        val ally2 = UnitOnBoard("a2", CardCatalog.getCard("card_huyet_do"), true, 2, 5, 5, emptySet())
+        val enemy = UnitOnBoard("e1", CardCatalog.getCard("card_avarosan_hearthguard"), false, 5, 10, 10, emptySet())
+        val cast1 = RoundEngine.createHandInstance(CardCatalog.getCard("card_huyet_thuat"))
+        val cast2 = RoundEngine.createHandInstance(CardCatalog.getCard("card_huyet_thuat"))
+        val cast3 = RoundEngine.createHandInstance(CardCatalog.getCard("card_huyet_thuat"))
+        val topCard = RoundEngine.createHandInstance(CardCatalog.getCard("card_huyet_minh"))
+
+        // Even at Star Level 2 (before 4★), at 1 HP Vladimir's self-Nexus spells stay at 1 HP and execute normally
+        val stateAtOneHp = vladState(
+            starLevel = 2,
+            playerMana = 5,
+            playerNexusHp = 1,
+            playerMaxHp = 30,
+            enemyNexusHp = 25,
+            playerBoard = listOf(ally1, ally2),
+            enemyBoard = listOf(enemy)
+        ).copy(
+            playerHand = listOf(cast1, cast2, cast3),
+            playerDrawPile = listOf(topCard)
+        )
+
+        // 1. Thương Vụ Huyết Sắc: deals 10 self-Nexus dmg -> stays 1 HP, still draws & applies -4 cost
+        val afterThuongVu = CombatEngine.resolveSpellStack(
+            CombatEngine.playCardFromHand(stateAtOneHp, cast1.instanceId, targetUnitId = "card_thuong_vu_huyet_sac")
+        )
+        assertEquals(1, afterThuongVu.playerNexusHp)
+        assertEquals(null, afterThuongVu.playerWon)
+        val drawn = afterThuongVu.playerHand.firstOrNull { it.template.id == "card_huyet_minh" }
+        assertNotNull(drawn)
+        assertEquals(0, afterThuongVu.effectivePlayCost(drawn!!))
+
+        // 2. Thủy Triều Máu: deals 1 to each ally, 2 to Enemy Nexus, and 2 to own Nexus -> stays 1 HP!
+        val afterThuyTrieu = CombatEngine.resolveSpellStack(
+            CombatEngine.playCardFromHand(
+                afterThuongVu.copy(priorityHolder = PriorityHolder.PLAYER),
+                cast2.instanceId,
+                targetUnitId = "card_thuy_trieu_mau|a1,a2|ENEMY_NEXUS"
+            )
+        )
+        assertEquals(1, afterThuyTrieu.playerNexusHp)
+        assertEquals(null, afterThuyTrieu.playerWon)
+        assertEquals(22, afterThuyTrieu.enemyNexusHp) // 25 - 2 (Thủy Triều Máu) - 1 (Huyết Đồ sống sót) = 22
+        assertEquals(4, afterThuyTrieu.playerBoard.first { it.instanceId == "a1" }.health)
+        assertEquals(4, afterThuyTrieu.playerBoard.first { it.instanceId == "a2" }.health)
+
+        // 3. Hồ Máu in combat: deals 5 to own Nexus -> stays 1 HP, still grants SpellShield and returns attacker to bench!
+        val combatAtOne = afterThuyTrieu.copy(
+            phase = CombatPhase.COMBAT_DECLARE_BLOCK_PHASE,
+            priorityHolder = PriorityHolder.PLAYER,
+            playerInitiatedCombat = true,
+            blockCommitted = true,
+            attackingUnitIds = listOf("a1")
+        )
+        val afterHoMau = CombatEngine.resolveSpellStack(
+            CombatEngine.playCardFromHand(combatAtOne, cast3.instanceId, targetUnitId = "card_ho_mau|a1")
+        )
+        assertEquals(1, afterHoMau.playerNexusHp)
+        assertEquals(null, afterHoMau.playerWon)
+        assertFalse(afterHoMau.attackingUnitIds.contains("a1"))
+        assertTrue(afterHoMau.playerBoard.first { it.instanceId == "a1" }.hasSpellShield)
+
+        // Enemy damage from 1 HP still kills the player normally!
+        val killedByEnemy = CombatResolutionEngine.dealDamageToPlayerNexus(
+            afterHoMau,
+            dmg = 1,
+            logs = mutableListOf(),
+            fromPlayerSource = false
+        )
+        assertEquals(0, killedByEnemy.playerNexusHp)
+        assertEquals(false, killedByEnemy.playerWon)
+    }
+
+    @Test
+    fun `vladimir champion spell truyen mau transforms in hand, bursts 1 dmg to ally and +2 +2 round buff to another ally, and creates Vladimir in deck`() {
+        assertEquals("card_vladimir_truyen_mau", CardCatalog.championSpellIdFor("card_vladimir"))
+        val champSpellTmpl = CardCatalog.getCard("card_vladimir_truyen_mau")
+        assertEquals(2, champSpellTmpl.cost)
+        assertEquals(SpellSpeed.BURST, champSpellTmpl.spellSpeed)
+        assertEquals(Region.NOXUS, champSpellTmpl.region)
+
+        // With Vladimir on board alone (< 2 allies), second Vladimir in hand transforms into Truyền Máu but cannot be cast yet
+        val vladOnBoard = UnitOnBoard("vlad1", CardCatalog.getCard("card_vladimir"), true, 5, 5, 5, setOf(Keyword.FEARSOME))
+        val vladHand = RoundEngine.createHandInstance(CardCatalog.getCard("card_vladimir"))
+        val soloBoardState = RoundEngine.syncChampionSpellsInHand(
+            vladState(playerMana = 2, playerBoard = listOf(vladOnBoard)).copy(
+                playerHand = listOf(vladHand),
+                playerDrawPile = emptyList()
+            )
+        )
+        val transformedCard = soloBoardState.playerHand.first()
+        assertEquals("card_vladimir_truyen_mau", transformedCard.template.id)
+        assertFalse("Need at least 2 allies on board to cast Truyền Máu", CombatEngine.canPlayCard(soloBoardState, transformedCard))
+
+        // Add a second ally (damagedAlly a1, buffedAlly a2 = vlad1), cast at Burst speed during combat block phase
+        val ally1 = UnitOnBoard("a1", CardCatalog.getCard("card_badgerbear"), true, 4, 4, 4, emptySet())
+        val twoAllyState = soloBoardState.copy(
+            playerBoard = listOf(vladOnBoard, ally1),
+            phase = CombatPhase.COMBAT_DECLARE_BLOCK_PHASE,
+            priorityHolder = PriorityHolder.PLAYER
+        )
+        assertTrue(CombatEngine.canPlayCard(twoAllyState, transformedCard))
+
+        val afterCast = CombatEngine.playCardFromHand(
+            twoAllyState,
+            transformedCard.instanceId,
+            targetUnitId = "a1|vlad1"
+        )
+        // Burst spell resolves immediately without entering spellStack (spends 2 spell mana first)
+        assertTrue(afterCast.spellStack.isEmpty())
+        assertEquals(2, afterCast.playerMana)
+        assertEquals(1, afterCast.playerSpellMana)
+        assertEquals(3, afterCast.playerBoard.first { it.instanceId == "a1" }.health)
+        val buffedVlad = afterCast.playerBoard.first { it.instanceId == "vlad1" }
+        assertEquals(7, buffedVlad.power)
+        assertEquals(7, buffedVlad.health)
+        assertEquals(7, buffedVlad.maxHealth)
+        assertTrue("Expected 1 Vladimir created in draw pile", afterCast.playerDrawPile.any { it.template.id == "card_vladimir" && it.isCreated })
+
+        // +2|+2 expires at round end
+        val nextRound = RoundEngine.advanceToNextRound(afterCast, mutableListOf())
+        val vladNextRound = nextRound.playerBoard.first { it.instanceId == "vlad1" }
+        assertEquals(5, vladNextRound.power)
+        assertEquals(5, vladNextRound.maxHealth)
     }
 }

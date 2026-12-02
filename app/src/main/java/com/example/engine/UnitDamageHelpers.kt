@@ -371,7 +371,8 @@ internal fun dealDamageToPlayerNexus(
     state: CombatState,
     dmg: Int,
     logs: MutableList<String>,
-    fromPlayerSource: Boolean = false
+    fromPlayerSource: Boolean = false,
+    capAtOneIfAtOne: Boolean = false
 ): CombatState {
     if (dmg <= 0) return state
     val hasNexusTough = state.equippedRelics.any { it.nexusTough } ||
@@ -382,11 +383,20 @@ internal fun dealDamageToPlayerNexus(
     val isVladimir4StarProtected = fromPlayerSource &&
         state.championId == "champ_vladimir" &&
         state.starLevel >= 4
+    val isAtOneSelfDamageProtected = fromPlayerSource &&
+        state.playerNexusHp <= 1 &&
+        (state.championId == "champ_vladimir" || capAtOneIfAtOne)
     val rawNextHp = state.playerNexusHp - effectiveDmg
-    val nextHp = if (isVladimir4StarProtected) maxOf(1, rawNextHp) else maxOf(0, rawNextHp)
+    val nextHp = if (isVladimir4StarProtected || isAtOneSelfDamageProtected) {
+        maxOf(1, rawNextHp)
+    } else {
+        maxOf(0, rawNextHp)
+    }
     val actualDealt = maxOf(0, state.playerNexusHp - nextHp)
     if (isVladimir4StarProtected && rawNextHp < 1) {
         logs.add("Nỗi Đau Bất Tận (4★): Nhà Chính của bạn không thể giảm xuống dưới 1 Máu!")
+    } else if (isAtOneSelfDamageProtected && rawNextHp < 1) {
+        logs.add("Nhà Chính đã ở mức 1 Máu — hiệu ứng vẫn hoạt động và không trừ thêm Máu!")
     }
     var s = state.copy(playerNexusHp = nextHp)
     if (fromPlayerSource && actualDealt > 0 && s.championId == "champ_vladimir" && s.starLevel >= 6) {

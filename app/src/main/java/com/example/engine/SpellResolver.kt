@@ -602,10 +602,15 @@ internal object SpellResolver {
                     val enemyId = if (parts.size >= 2) parts[1].trim() else parts.firstOrNull()?.trim().orEmpty()
                     val allyList = if (parts.size >= 2) {
                         parts[0].split(",").map { it.trim() }.filter { id ->
-                            id.isNotBlank() && s.playerBoard.any { it.instanceId == id && it.template.type != CardType.LANDMARK }
-                        }
+                            id.isNotBlank() &&
+                                id != playedUnitId &&
+                                s.playerBoard.any { it.instanceId == id && it.template.type != CardType.LANDMARK }
+                        }.distinct()
                     } else emptyList()
-                    if (enemyId.isNotBlank() && s.enemyBoard.any { it.instanceId == enemyId && it.template.type != CardType.LANDMARK }) {
+                    if (allyList.isNotEmpty() &&
+                        enemyId.isNotBlank() &&
+                        s.enemyBoard.any { it.instanceId == enemyId && it.template.type != CardType.LANDMARK }
+                    ) {
                         val normalizedTarget = "${allyList.joinToString(",")}|$enemyId"
                         s = queueSkillToStack(
                             state = s,
@@ -920,13 +925,30 @@ internal object SpellResolver {
                         nextPriority = PriorityHolder.PLAYER
                     }
                 } else {
-                    val fatedTargetId = when (effectiveTemplate.effectType) {
+                    val fatedTargetIds = when (effectiveTemplate.effectType) {
                         CardEffectType.SINGLE_COMBAT_STRIKE,
-                        CardEffectType.BAYOU_BRUNCH_CAPTURE -> effectiveTargetUnitId?.split("|")?.firstOrNull()
-                        else -> effectiveTargetUnitId
+                        CardEffectType.BAYOU_BRUNCH_CAPTURE -> listOfNotNull(effectiveTargetUnitId?.split("|")?.firstOrNull())
+                        CardEffectType.VLADIMIR_CRIMSON_PACT,
+                        CardEffectType.THUY_TRIEU_MAU -> {
+                            val parts = effectiveTargetUnitId?.split("|") ?: emptyList()
+                            if (parts.size >= 2) {
+                                val allies = parts[0].split(",").map { it.trim() }.filter { it.isNotBlank() }
+                                val finalTarget = parts[1].trim().takeIf {
+                                    it.isNotBlank() && it != "ENEMY_NEXUS" && it != "PLAYER_NEXUS" && it != "NEXUS"
+                                }
+                                (allies + listOfNotNull(finalTarget)).distinct()
+                            } else {
+                                listOfNotNull(
+                                    effectiveTargetUnitId?.takeIf {
+                                        it != "ENEMY_NEXUS" && it != "PLAYER_NEXUS" && it != "NEXUS"
+                                    }
+                                )
+                            }
+                        }
+                        else -> listOfNotNull(effectiveTargetUnitId)
                     }
-                    if (fatedTargetId != null) {
-                        s = triggerFatedOnTarget(s, fatedTargetId, sourceIsPlayer = true, logs = logs)
+                    fatedTargetIds.forEach { tid ->
+                        s = triggerFatedOnTarget(s, tid, sourceIsPlayer = true, logs = logs)
                     }
                     val stackCard = if (resolvedSpeed != effectiveTemplate.spellSpeed) {
                         effectiveTemplate.copy(spellSpeed = resolvedSpeed)

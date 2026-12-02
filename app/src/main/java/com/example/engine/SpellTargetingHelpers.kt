@@ -84,7 +84,8 @@ internal fun canPlayCard(
     ) {
         return false
     }
-    if (card.effectType == CardEffectType.BAYOU_BRUNCH_CAPTURE &&
+    if ((card.effectType == CardEffectType.BAYOU_BRUNCH_CAPTURE ||
+            card.effectType == CardEffectType.VLADIMIR_CHAMPION_SPELL) &&
         board.count { it.template.type != CardType.LANDMARK } < 2
     ) {
         return false

@@ -2687,16 +2687,30 @@ object CardCatalog {
         CardTemplate(
             id = "card_thuy_trieu_mau", name = "Thủy Triều Máu", region = Region.NOXUS, type = CardType.SPELL,
             cost = 0, spellSpeed = SpellSpeed.FAST,
-            description = "Gây 1 sát thương bài phép tương đương với số lượng bài quân. Gây lượng sát thương tương đương lên Nhà Chính của ngươi.",
+            description = "Chọn các đồng minh và gây 1 sát thương bài phép lên mỗi đồng minh đó, rồi gây tổng sát thương lên 1 đối tượng bất kỳ và Nhà Chính của ngươi.",
             effectType = CardEffectType.THUY_TRIEU_MAU, effectValue = 1,
             targeting = CardTargetingSpec(
                 targetType = TargetType.UNIT_OR_NEXUS,
                 targetSide = TargetSide.ANY,
                 targetCount = 1,
                 allowFewerTargets = true,
-                scope = EffectScope.SINGLE_TARGET
+                scope = EffectScope.MULTI_TARGET
             ),
             isCollectibleReward = false, rarity = Rarity.EPIC
+        ),
+        CardTemplate(
+            id = "card_vladimir_truyen_mau", name = "Vladimir Truyền Máu", region = Region.NOXUS, type = CardType.SPELL,
+            cost = 2, spellSpeed = SpellSpeed.BURST,
+            description = "Siêu Tốc. Gây 1 sát thương lên 1 đồng minh và trao +2|+2 cho 1 đồng minh khác trong vòng này. Tạo 1 lá Vladimir trong bộ bài.",
+            effectType = CardEffectType.VLADIMIR_CHAMPION_SPELL, effectValue = 1,
+            targeting = CardTargetingSpec(
+                targetType = TargetType.UNIT,
+                targetSide = TargetSide.ALLY,
+                targetCount = 2,
+                allowFewerTargets = false,
+                scope = EffectScope.MULTI_TARGET
+            ),
+            isCollectibleReward = false, rarity = Rarity.LEGENDARY
         )
     ).associateBy { it.id }
 
@@ -2739,6 +2753,7 @@ object CardCatalog {
         "card_fiora" -> "card_riposte"
         "card_viego" -> "card_despair"
         "card_lissandra" -> "card_lissandra_entomb"
+        "card_vladimir" -> "card_vladimir_truyen_mau"
         else -> null
     }
 
@@ -3002,7 +3017,7 @@ object CardCatalog {
                 StarPowerSpec(
                     starLevel = 6,
                     title = "Quyền Năng Băng Tộc",
-                    description = "Nội tại sống sót: Khi một bài quân đồng minh nhận sát thương và sống sót, ban cho nó vĩnh viễn +3|+3 (tối đa 1 lần mỗi vòng đấu trên từng bài quân). Bắt Đầu Vòng Đấu 5: Tạo trên tay 1 lá Thần Vệ Diệt Vong (giảm về 0 tiêu hao nếu đã triệu hồi 5+ đồng minh có 8+ tiêu hao trong trận).",
+                    description = "Nội tại sống sót: Khi một bài quân đồng minh nhận sát thương và sống sót, ban cho nó vĩnh viễn +3|+3 (tối đa 1 lần mỗi vòng đấu trên từng bài quân). Bắt Đầu Vòng Đấu 5: Tạo trên tay 1 lá Thần Vệ Diệt Vong (giảm về 0 tiêu hao nếu đã triệu hồi 5+ đồng minh có 8+ tiêu hao trong trận). Từ Vòng Đấu 5 trở đi: Bắt Đầu Vòng Đấu đẩy nhanh tất cả Địa Danh đồng minh trên sân 2 vòng.",
                     fragmentCost = 100,
                     novaCrystalCost = 1
                 )

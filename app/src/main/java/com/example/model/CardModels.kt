@@ -186,7 +186,8 @@ enum class CardEffectType {
     HUYET_THUAT_CHOICE,
     THUONG_VU_HUYET_SAC,
     HO_MAU,
-    THUY_TRIEU_MAU
+    THUY_TRIEU_MAU,
+    VLADIMIR_CHAMPION_SPELL
 }
 
 /** 1. Loại mục tiêu người chơi có thể chỉ định */

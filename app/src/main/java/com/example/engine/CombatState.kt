@@ -490,7 +490,8 @@ data class CombatState(
                 } else {
                     "Không có kẻ địch để Bắt Giữ"
                 }
-            card.template.effectType == CardEffectType.BAYOU_BRUNCH_CAPTURE &&
+            (card.template.effectType == CardEffectType.BAYOU_BRUNCH_CAPTURE ||
+                card.template.effectType == CardEffectType.VLADIMIR_CHAMPION_SPELL) &&
                 playerBoard.count { it.template.type != CardType.LANDMARK } < 2 ->
                 "Cần ít nhất 2 đồng minh trên bàn"
             card.template.effectType == CardEffectType.POSSESS_UNIT &&

@@ -242,7 +242,8 @@ fun BattleBoard(
                                 put(id, (get(id) ?: 0) + dmg)
                             }
                         }
-                        CardEffectType.VLADIMIR_CRIMSON_PACT -> {
+                        CardEffectType.VLADIMIR_CRIMSON_PACT,
+                        CardEffectType.THUY_TRIEU_MAU -> {
                             val parts = entry.targetUnitId?.split("|") ?: emptyList()
                             if (parts.size >= 2) {
                                 val dmg = CombatEngine.calculateFinalDamage(
@@ -1043,6 +1044,7 @@ private fun SeamlessIceBattlefieldZone(
                                             isBlockingLabel = if (isLockedBlock) "BỊ KÉO" else "CHẶN",
                                             isSelected = (canDraggedBlockThis && blocker.instanceId != activeBlockDragUnit.instanceId) ||
                                                 highlightedTargetAllyIds.contains(blocker.instanceId),
+                                            isTargetLocked = preselectedTargetIds.contains(blocker.instanceId),
                                             isDragging = draggingUnitId == blocker.instanceId,
                                             isCombatExpanded = true,
                                             oracleOutcome = oraclePreview?.playerUnitOutcomes?.get(blocker.instanceId),

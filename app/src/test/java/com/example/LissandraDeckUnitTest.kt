@@ -641,6 +641,79 @@ class LissandraDeckUnitTest {
     }
 
     @Test
+    fun `lissandra 6-star advances allied countdown landmarks by 2 rounds starting from round 5`() {
+        val thrallLong = UnitOnBoard(
+            instanceId = "lm_long",
+            template = CardCatalog.getCard("card_tuy_tung_dong_bang"),
+            ownerIsPlayer = true,
+            power = 0,
+            health = 0,
+            maxHealth = 0,
+            keywords = emptySet(),
+            countdownRemaining = 7
+        )
+        val thrallShort = UnitOnBoard(
+            instanceId = "lm_short",
+            template = CardCatalog.getCard("card_tuy_tung_dong_bang"),
+            ownerIsPlayer = true,
+            power = 0,
+            health = 0,
+            maxHealth = 0,
+            keywords = emptySet(),
+            countdownRemaining = 4
+        )
+        val sigil = UnitOnBoard(
+            instanceId = "lm_sigil",
+            template = CardCatalog.getCard("card_bieu_tuong_bao_to"),
+            ownerIsPlayer = true,
+            power = 0,
+            health = 0,
+            maxHealth = 0,
+            keywords = emptySet(),
+            countdownRemaining = 0
+        )
+        val enemyThrall = UnitOnBoard(
+            instanceId = "e_lm",
+            template = CardCatalog.getCard("card_tuy_tung_dong_bang"),
+            ownerIsPlayer = false,
+            power = 0,
+            health = 0,
+            maxHealth = 0,
+            keywords = emptySet(),
+            countdownRemaining = 5
+        )
+        val logs = mutableListOf<String>()
+        var s = lissandraState(
+            playerBoard = listOf(thrallLong, thrallShort, sigil),
+            enemyBoard = listOf(enemyThrall)
+        ).copy(starLevel = 6, round = 3)
+
+        // Round 3 -> 4 (< 5): only normal 1-round countdown tick applies (no 6★ 2-round advance yet)
+        s = RoundEngine.advanceToNextRound(s, logs)
+        assertEquals(4, s.round)
+        assertEquals(6, s.playerBoard.first { it.instanceId == "lm_long" }.countdownRemaining)
+        assertEquals(3, s.playerBoard.first { it.instanceId == "lm_short" }.countdownRemaining)
+        assertEquals(4, s.enemyBoard.first { it.instanceId == "e_lm" }.countdownRemaining)
+
+        // Round 4 -> 5: 6★ advances allied countdown landmarks by 2 rounds + normal 1 tick (= 3 total)
+        s = RoundEngine.advanceToNextRound(s, logs)
+        assertEquals(5, s.round)
+        assertEquals(3, s.playerBoard.first { it.instanceId == "lm_long" }.countdownRemaining)
+        assertFalse("lm_short (3 -> 0) should hatch at Round 5 start", s.playerBoard.any { it.instanceId == "lm_short" })
+        assertEquals(1, s.playerBoard.count { it.template.id == "card_bang_ve_tuy_tung" })
+        assertTrue("Non-countdown Sigil remains untouched", s.playerBoard.any { it.instanceId == "lm_sigil" && it.countdownRemaining == 0 })
+        // Enemy landmark only ticks normally by 1 (4 -> 3)
+        assertEquals(3, s.enemyBoard.first { it.instanceId == "e_lm" }.countdownRemaining)
+
+        // Round 5 -> 6 (>= 5): continues advancing allied countdown landmarks by 2 rounds + normal 1 tick
+        s = RoundEngine.advanceToNextRound(s, logs)
+        assertEquals(6, s.round)
+        assertFalse("lm_long (3 -> 0) should hatch at Round 6 start", s.playerBoard.any { it.instanceId == "lm_long" })
+        assertEquals(2, s.playerBoard.count { it.template.id == "card_bang_ve_tuy_tung" })
+        assertEquals(2, s.enemyBoard.first { it.instanceId == "e_lm" }.countdownRemaining)
+    }
+
+    @Test
     fun `invocation of thunder summons and stacks sigil of the storm and titanic rules discount and obliterate sigils`() {
         val sigilTmpl = CardCatalog.getCard("card_bieu_tuong_bao_to")
         assertEquals(CardType.LANDMARK, sigilTmpl.type)

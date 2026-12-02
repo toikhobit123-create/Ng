@@ -1582,7 +1582,7 @@ fun HandShuffleChoiceDialog(
 
 @Composable
 fun HuyetThuatChoiceDialog(
-    unitCountOnBoard: Int,
+    thuyTrieuPerAllyDmg: Int = 1,
     hasAllyTarget: Boolean,
     onChooseSpell: (String) -> Unit,
     onDismiss: () -> Unit
@@ -1697,7 +1697,7 @@ fun HuyetThuatChoiceDialog(
                                     }
                                     isThuyTrieu -> {
                                         Text(
-                                            text = "Hiện tại: $unitCountOnBoard sát thương",
+                                            text = "Chọn đồng minh: $thuyTrieuPerAllyDmg ST / quân",
                                             fontFamily = InterFontFamily,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.SemiBold,

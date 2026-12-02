@@ -289,8 +289,16 @@ object CombatSimulator {
                 }
                 CardEffectType.HO_MAU ->
                     !isHostileToUnit && entry.targetUnitId?.trim() == unit.instanceId
-                CardEffectType.THUY_TRIEU_MAU ->
-                    entry.targetUnitId?.split("|")?.any { it.trim() == unit.instanceId } == true
+                CardEffectType.THUY_TRIEU_MAU -> {
+                    val parts = entry.targetUnitId?.split("|") ?: emptyList()
+                    if (parts.size >= 2) {
+                        val allyHit = !isHostileToUnit && parts[0].split(",").any { it.trim() == unit.instanceId }
+                        val finalHit = parts[1].trim() == unit.instanceId
+                        allyHit || finalHit
+                    } else {
+                        entry.targetUnitId?.trim() == unit.instanceId
+                    }
+                }
                 else -> false
             }
             if (!hitsUnit) continue
@@ -333,7 +341,9 @@ object CombatSimulator {
                 CardEffectType.THUY_TRIEU_MAU -> {
                     if (card.effectType == CardEffectType.SACRIFICE_DAMAGE && !isHostileToUnit) {
                         hp = 0
-                    } else if (card.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT) {
+                    } else if (card.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT ||
+                        card.effectType == CardEffectType.THUY_TRIEU_MAU
+                    ) {
                         val perAllyDmg = if (state != null) {
                             CombatEngine.calculateFinalDamage(
                                 baseDamage = maxOf(1, card.effectValue),
@@ -345,12 +355,18 @@ object CombatSimulator {
                         } else {
                             maxOf(1, card.effectValue) + entry.damageBonus
                         }
-                        val rawDmg = if (!isHostileToUnit) {
+                        val parts = entry.targetUnitId?.split("|") ?: emptyList()
+                        val selectedAllies = if (parts.size >= 2) {
+                            parts[0].split(",").map { it.trim() }.filter { it.isNotBlank() }
+                        } else emptyList()
+                        val finalTarget = if (parts.size >= 2) parts[1].trim() else entry.targetUnitId?.trim()
+                        val rawDmg = if (card.effectType == CardEffectType.THUY_TRIEU_MAU) {
+                            (if (!isHostileToUnit && unit.instanceId in selectedAllies) perAllyDmg else 0) +
+                                (if (finalTarget == unit.instanceId) selectedAllies.size * perAllyDmg else 0)
+                        } else if (!isHostileToUnit) {
                             perAllyDmg
                         } else {
-                            val parts = entry.targetUnitId?.split("|") ?: emptyList()
-                            val count = parts.getOrNull(0)?.split(",")?.count { it.trim().isNotBlank() } ?: 0
-                            count * perAllyDmg
+                            selectedAllies.size * perAllyDmg
                         }
                         if (rawDmg > 0) {
                             if (hasBarrier) {
@@ -364,11 +380,6 @@ object CombatSimulator {
                         val baseDmg = when (card.effectType) {
                             CardEffectType.VLADIMIR_ATTACK_SKILL -> maxOf(1, card.effectValue)
                             CardEffectType.QUAN_DOAN_THIET_GIAP_SKILL -> maxOf(1, card.effectValue)
-                            CardEffectType.THUY_TRIEU_MAU -> {
-                                val unitCount = ((state?.playerBoard ?: emptyList()) + (state?.enemyBoard ?: emptyList()))
-                                    .count { it.template.type != CardType.LANDMARK }
-                                unitCount * maxOf(1, card.effectValue)
-                            }
                             else -> card.effectValue
                         }
                         val rawDmg = if (!isHostileToUnit && card.effectType == CardEffectType.QUAN_DOAN_THIET_GIAP_SKILL) {

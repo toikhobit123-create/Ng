@@ -195,6 +195,7 @@ fun CombatScreen(
     var pendingTargetCard by remember { mutableStateOf<HandCardInstance?>(null) }
     var pendingFirstUnitId by remember { mutableStateOf<String?>(null) }
     var pendingMultiAllyIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var thuyTrieuPickingFinalTarget by remember { mutableStateOf(false) }
     var pendingHuyetThuatCard by remember { mutableStateOf<HandCardInstance?>(null) }
     var pendingHuyetThuatSubSpell by remember { mutableStateOf<CardTemplate?>(null) }
     var pendingReplaceCard by remember { mutableStateOf<HandCardInstance?>(null) }
@@ -252,6 +253,7 @@ fun CombatScreen(
             pendingTargetCard = null
             pendingFirstUnitId = null
             pendingMultiAllyIds = emptyList()
+            thuyTrieuPickingFinalTarget = false
             pendingHuyetThuatCard = null
             pendingHuyetThuatSubSpell = null
             pendingReplaceCard = null
@@ -493,7 +495,8 @@ fun CombatScreen(
                 offsets.first() to listOfNotNull(tahmNorm)
             }
             (card.effectType == CardEffectType.SINGLE_COMBAT_STRIKE ||
-                card.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT) && offsets.size >= 2 ->
+                card.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT ||
+                card.effectType == CardEffectType.THUY_TRIEU_MAU) && offsets.size >= 2 ->
                 offsets.last() to offsets.dropLast(1)
             card.effectType == CardEffectType.VLADIMIR_ATTACK_SKILL ->
                 offsets.first() to (offsets.drop(1) + listOfNotNull(resolveSingleTargetNorm("ENEMY_NEXUS")))
@@ -718,10 +721,12 @@ fun CombatScreen(
                 pendingTargetCard = null
                 pendingFirstUnitId = null
                 pendingMultiAllyIds = emptyList()
+                thuyTrieuPickingFinalTarget = false
             }
             pendingHuyetThuatCard != null -> {
                 pendingHuyetThuatCard = null
                 pendingHuyetThuatSubSpell = null
+                thuyTrieuPickingFinalTarget = false
             }
             pendingReplaceCard != null || pendingTargetCard != null -> {
                 pendingReplaceCard = null
@@ -729,6 +734,7 @@ fun CombatScreen(
                 pendingTargetCard = null
                 pendingFirstUnitId = null
                 pendingMultiAllyIds = emptyList()
+                thuyTrieuPickingFinalTarget = false
             }
             combat.selectedAttackerForChallenger != null -> onSelectChallengerAttacker(null)
             showForfeitConfirm -> showForfeitConfirm = false
@@ -769,6 +775,7 @@ fun CombatScreen(
             pendingTargetCard = null
             pendingFirstUnitId = null
             pendingMultiAllyIds = emptyList()
+            thuyTrieuPickingFinalTarget = false
             pendingHuyetThuatCard = null
             pendingHuyetThuatSubSpell = null
         } else {
@@ -799,6 +806,28 @@ fun CombatScreen(
                     pendingTargetCard = null
                     pendingFirstUnitId = null
                     pendingMultiAllyIds = emptyList()
+                    thuyTrieuPickingFinalTarget = false
+                }
+                card.template.effectType == CardEffectType.THUY_TRIEU_MAU -> {
+                    when {
+                        hitEnemyNexus -> dispatchTargetedCard(card, "|ENEMY_NEXUS", null)
+                        hitPlayerNexus -> dispatchTargetedCard(card, "|PLAYER_NEXUS", null)
+                        validHitEnemyId != null -> dispatchTargetedCard(card, "|$validHitEnemyId", null)
+                        validAllyIds.isEmpty() && validHitAllyId == null ->
+                            dispatchTargetedCard(card, "|ENEMY_NEXUS", null)
+                        validHitAllyId != null -> {
+                            pendingTargetCard = card
+                            pendingMultiAllyIds = listOf(validHitAllyId)
+                            pendingFirstUnitId = null
+                            thuyTrieuPickingFinalTarget = false
+                        }
+                        else -> {
+                            pendingTargetCard = card
+                            pendingMultiAllyIds = emptyList()
+                            pendingFirstUnitId = null
+                            thuyTrieuPickingFinalTarget = false
+                        }
+                    }
                 }
                 CombatEngine.isBurstDirectNexusDamageSpell(card.template) -> {
                     // Bài phép Siêu Tốc gây sát thương lên Nhà Chính: thi triển ngay lập tức không cần chọn mục tiêu
@@ -823,7 +852,7 @@ fun CombatScreen(
                 }
                 card.template.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT -> {
                     when {
-                        validEnemyIds.isEmpty() -> {
+                        validAllyIds.isEmpty() || validEnemyIds.isEmpty() -> {
                             dispatchTargetedCard(card, null, null)
                         }
                         validHitEnemyId != null -> {
@@ -1275,6 +1304,25 @@ fun CombatScreen(
         }
         val activeTargetTemplate = activeHuyetThuatSubSpell ?: pendingTargetCard?.template
         val activePendingSpec = activeTargetTemplate?.targeting
+        val thuyTrieuPerAllyDmg = remember(
+            combat.equippedRelics,
+            combat.activePowers,
+            combat.bonusSpellDamage,
+            combat.championId,
+            combat.starLevel
+        ) {
+            val tmpl = CardCatalog.getCard("card_thuy_trieu_mau")
+            CombatEngine.calculateFinalDamage(
+                baseDamage = maxOf(1, tmpl.effectValue),
+                card = tmpl,
+                state = combat,
+                sourceIsPlayer = true
+            )
+        }
+        val encodeThuyTrieuTarget: (String) -> String = { finalTarget ->
+            val rawPair = "${pendingMultiAllyIds.joinToString(",")}|$finalTarget"
+            if (activeHuyetThuatSubSpell != null) "${activeHuyetThuatSubSpell.id}|$rawPair" else rawPair
+        }
         val activePendingValidTargets = remember(activeTargetTemplate, combat.enemyBoard, combat.playerBoard) {
             if (activeTargetTemplate != null) {
                 CombatEngine.getValidSpellTargetIds(combat, activeTargetTemplate)
@@ -1294,7 +1342,8 @@ fun CombatScreen(
                 when {
                     activeReplaceCard != null -> emptySet()
                     activePendingCard == null || activePendingSpec == null -> emptySet()
-                    activeTargetTemplate?.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT ->
+                    activeTargetTemplate.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT ||
+                        activeTargetTemplate.effectType == CardEffectType.THUY_TRIEU_MAU ->
                         activePendingValidTargets.first
                     activePendingSpec.targetType == TargetType.UNIT_PAIR ->
                         if (pendingFirstUnitId != null) activePendingValidTargets.first else emptySet()
@@ -1316,7 +1365,8 @@ fun CombatScreen(
                 when {
                     activeReplaceCard != null -> combat.playerBoard.map { it.instanceId }.toSet()
                     activePendingCard == null || activePendingSpec == null -> emptySet()
-                    activeTargetTemplate?.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT ->
+                    activeTargetTemplate.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT ||
+                        activeTargetTemplate.effectType == CardEffectType.THUY_TRIEU_MAU ->
                         activePendingValidTargets.second - setOfNotNull(pendingReplaceUnitId)
                     activePendingSpec.targetType == TargetType.UNIT_PAIR ->
                         if (pendingFirstUnitId == null) {
@@ -1338,6 +1388,16 @@ fun CombatScreen(
                 val spec = activeTargetTemplate.targeting
                 val chosenReplaceId = pendingReplaceUnitId
                 when {
+                    activeTargetTemplate.effectType == CardEffectType.THUY_TRIEU_MAU -> {
+                        dispatchTargetedCard(activePendingCard, encodeThuyTrieuTarget(unit.instanceId), chosenReplaceId)
+                        pendingHuyetThuatCard = null
+                        pendingHuyetThuatSubSpell = null
+                        pendingTargetCard = null
+                        pendingFirstUnitId = null
+                        pendingMultiAllyIds = emptyList()
+                        thuyTrieuPickingFinalTarget = false
+                        pendingReplaceUnitId = null
+                    }
                     activeHuyetThuatSubSpell != null -> {
                         dispatchTargetedCard(activePendingCard, "${activeHuyetThuatSubSpell.id}|${unit.instanceId}", chosenReplaceId)
                         pendingHuyetThuatCard = null
@@ -1345,6 +1405,7 @@ fun CombatScreen(
                         pendingTargetCard = null
                         pendingFirstUnitId = null
                         pendingMultiAllyIds = emptyList()
+                        thuyTrieuPickingFinalTarget = false
                         pendingReplaceUnitId = null
                     }
                     activeTargetTemplate.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT -> {
@@ -1353,6 +1414,7 @@ fun CombatScreen(
                         pendingTargetCard = null
                         pendingFirstUnitId = null
                         pendingMultiAllyIds = emptyList()
+                        thuyTrieuPickingFinalTarget = false
                         pendingReplaceUnitId = null
                     }
                     spec.targetType == TargetType.UNIT_PAIR -> {
@@ -1448,7 +1510,7 @@ fun CombatScreen(
                     val remainingAllies = validAllies - unit.instanceId
                     val noRemainingTarget = when {
                         activeReplaceCard.template.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT ->
-                            validEnemies.isEmpty()
+                            remainingAllies.isEmpty() || validEnemies.isEmpty()
                         spec.targetType == TargetType.UNIT_OR_NEXUS -> false
                         else -> when (spec.targetSide) {
                             TargetSide.ALLY -> remainingAllies.isEmpty()
@@ -1475,6 +1537,24 @@ fun CombatScreen(
                 val spec = activeTargetTemplate.targeting
                 val chosenReplaceId = pendingReplaceUnitId
                 when {
+                    activeTargetTemplate.effectType == CardEffectType.THUY_TRIEU_MAU -> {
+                        if (thuyTrieuPickingFinalTarget) {
+                            dispatchTargetedCard(activePendingCard, encodeThuyTrieuTarget(unit.instanceId), chosenReplaceId)
+                            pendingHuyetThuatCard = null
+                            pendingHuyetThuatSubSpell = null
+                            pendingTargetCard = null
+                            pendingFirstUnitId = null
+                            pendingMultiAllyIds = emptyList()
+                            thuyTrieuPickingFinalTarget = false
+                            pendingReplaceUnitId = null
+                        } else {
+                            pendingMultiAllyIds = if (pendingMultiAllyIds.contains(unit.instanceId)) {
+                                pendingMultiAllyIds - unit.instanceId
+                            } else {
+                                pendingMultiAllyIds + unit.instanceId
+                            }
+                        }
+                    }
                     activeHuyetThuatSubSpell != null -> {
                         dispatchTargetedCard(activePendingCard, "${activeHuyetThuatSubSpell.id}|${unit.instanceId}", chosenReplaceId)
                         pendingHuyetThuatCard = null
@@ -1482,6 +1562,7 @@ fun CombatScreen(
                         pendingTargetCard = null
                         pendingFirstUnitId = null
                         pendingMultiAllyIds = emptyList()
+                        thuyTrieuPickingFinalTarget = false
                         pendingReplaceUnitId = null
                     }
                     activeTargetTemplate.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT -> {
@@ -1836,6 +1917,14 @@ fun CombatScreen(
             oracleEnemyDelta = activeOraclePreview?.enemyNexusDelta,
             oracleProjectedPlayerHp = activeOraclePreview?.projectedPlayerNexusHp,
             oraclePlayerDelta = activeOraclePreview?.playerNexusDelta,
+            highlightEnemyNexus = activePendingCard != null &&
+                activeTargetTemplate?.targeting?.targetType == TargetType.UNIT_OR_NEXUS &&
+                (activeTargetTemplate.targeting.targetSide == TargetSide.ENEMY ||
+                    activeTargetTemplate.targeting.targetSide == TargetSide.ANY),
+            highlightPlayerNexus = activePendingCard != null &&
+                activeTargetTemplate?.targeting?.targetType == TargetType.UNIT_OR_NEXUS &&
+                (activeTargetTemplate.targeting.targetSide == TargetSide.ALLY ||
+                    activeTargetTemplate.targeting.targetSide == TargetSide.ANY),
             onEnemyNexusBoundsChanged = { enemyNexusBounds = it },
             onPlayerNexusBoundsChanged = { playerNexusBounds = it },
             onEnemyNexusClick = {
@@ -1847,10 +1936,12 @@ fun CombatScreen(
                     (targetTmpl.targeting.targetSide == TargetSide.ENEMY ||
                         targetTmpl.targeting.targetSide == TargetSide.ANY)
                 ) {
-                    val encoded = if (activeHuyetThuatSubSpell != null) {
-                        "${activeHuyetThuatSubSpell.id}|ENEMY_NEXUS"
-                    } else {
-                        "ENEMY_NEXUS"
+                    val encoded = when {
+                        targetTmpl.effectType == CardEffectType.THUY_TRIEU_MAU ->
+                            encodeThuyTrieuTarget("ENEMY_NEXUS")
+                        activeHuyetThuatSubSpell != null ->
+                            "${activeHuyetThuatSubSpell.id}|ENEMY_NEXUS"
+                        else -> "ENEMY_NEXUS"
                     }
                     dispatchTargetedCard(pending, encoded, pendingReplaceUnitId)
                     pendingHuyetThuatCard = null
@@ -1858,6 +1949,7 @@ fun CombatScreen(
                     pendingTargetCard = null
                     pendingFirstUnitId = null
                     pendingMultiAllyIds = emptyList()
+                    thuyTrieuPickingFinalTarget = false
                     pendingReplaceUnitId = null
                 } else {
                     showPowerInfo = true
@@ -1872,10 +1964,12 @@ fun CombatScreen(
                     (targetTmpl.targeting.targetSide == TargetSide.ALLY ||
                         targetTmpl.targeting.targetSide == TargetSide.ANY)
                 ) {
-                    val encoded = if (activeHuyetThuatSubSpell != null) {
-                        "${activeHuyetThuatSubSpell.id}|PLAYER_NEXUS"
-                    } else {
-                        "PLAYER_NEXUS"
+                    val encoded = when {
+                        targetTmpl.effectType == CardEffectType.THUY_TRIEU_MAU ->
+                            encodeThuyTrieuTarget("PLAYER_NEXUS")
+                        activeHuyetThuatSubSpell != null ->
+                            "${activeHuyetThuatSubSpell.id}|PLAYER_NEXUS"
+                        else -> "PLAYER_NEXUS"
                     }
                     dispatchTargetedCard(pending, encoded, pendingReplaceUnitId)
                     pendingHuyetThuatCard = null
@@ -1883,6 +1977,7 @@ fun CombatScreen(
                     pendingTargetCard = null
                     pendingFirstUnitId = null
                     pendingMultiAllyIds = emptyList()
+                    thuyTrieuPickingFinalTarget = false
                     pendingReplaceUnitId = null
                 } else {
                     showMatchInfoDialog = true
@@ -2057,6 +2152,9 @@ fun CombatScreen(
             pendingTargetTemplateOverride = activeHuyetThuatSubSpell,
             pendingFirstUnitId = pendingFirstUnitId,
             pendingMultiAllyCount = pendingMultiAllyIds.size,
+            thuyTrieuPerAllyDmg = thuyTrieuPerAllyDmg,
+            thuyTrieuPickingFinalTarget = thuyTrieuPickingFinalTarget,
+            onToggleThuyTrieuTargetStep = { thuyTrieuPickingFinalTarget = !thuyTrieuPickingFinalTarget },
             currentDrag = currentDrag,
             inspectedHandCard = inspectedHandCard,
             dragWarningText = dragWarningText,
@@ -2079,13 +2177,16 @@ fun CombatScreen(
                 pendingTargetCard = null
                 pendingFirstUnitId = null
                 pendingMultiAllyIds = emptyList()
+                thuyTrieuPickingFinalTarget = false
                 pendingReplaceUnitId = null
             },
             onTargetEnemyNexus = { card ->
-                val encoded = if (activeHuyetThuatSubSpell != null) {
-                    "${activeHuyetThuatSubSpell.id}|ENEMY_NEXUS"
-                } else {
-                    "ENEMY_NEXUS"
+                val encoded = when {
+                    activeTargetTemplate?.effectType == CardEffectType.THUY_TRIEU_MAU ->
+                        encodeThuyTrieuTarget("ENEMY_NEXUS")
+                    activeHuyetThuatSubSpell != null ->
+                        "${activeHuyetThuatSubSpell.id}|ENEMY_NEXUS"
+                    else -> "ENEMY_NEXUS"
                 }
                 dispatchTargetedCard(card, encoded, pendingReplaceUnitId)
                 pendingHuyetThuatCard = null
@@ -2093,13 +2194,16 @@ fun CombatScreen(
                 pendingTargetCard = null
                 pendingFirstUnitId = null
                 pendingMultiAllyIds = emptyList()
+                thuyTrieuPickingFinalTarget = false
                 pendingReplaceUnitId = null
             },
             onTargetPlayerNexus = { card ->
-                val encoded = if (activeHuyetThuatSubSpell != null) {
-                    "${activeHuyetThuatSubSpell.id}|PLAYER_NEXUS"
-                } else {
-                    "PLAYER_NEXUS"
+                val encoded = when {
+                    activeTargetTemplate?.effectType == CardEffectType.THUY_TRIEU_MAU ->
+                        encodeThuyTrieuTarget("PLAYER_NEXUS")
+                    activeHuyetThuatSubSpell != null ->
+                        "${activeHuyetThuatSubSpell.id}|PLAYER_NEXUS"
+                    else -> "PLAYER_NEXUS"
                 }
                 dispatchTargetedCard(card, encoded, pendingReplaceUnitId)
                 pendingHuyetThuatCard = null
@@ -2107,6 +2211,7 @@ fun CombatScreen(
                 pendingTargetCard = null
                 pendingFirstUnitId = null
                 pendingMultiAllyIds = emptyList()
+                thuyTrieuPickingFinalTarget = false
                 pendingReplaceUnitId = null
             },
             onCancelPendingTarget = {
@@ -2115,12 +2220,14 @@ fun CombatScreen(
                 pendingTargetCard = null
                 pendingFirstUnitId = null
                 pendingMultiAllyIds = emptyList()
+                thuyTrieuPickingFinalTarget = false
                 pendingReplaceUnitId = null
             },
             onCancelPendingReplace = {
                 pendingReplaceCard = null
                 pendingReplaceUnitId = null
                 pendingMultiAllyIds = emptyList()
+                thuyTrieuPickingFinalTarget = false
             },
             onCancelChallenger = { onSelectChallengerAttacker(null) }
         )
@@ -2267,14 +2374,26 @@ fun CombatScreen(
         }
     }
     pendingHuyetThuatCard?.takeIf { pendingHuyetThuatSubSpell == null }?.let { huyetCard ->
-        val boardUnitCount = remember(combat.playerBoard, combat.enemyBoard) {
-            (combat.playerBoard + combat.enemyBoard).count { it.template.type != CardType.LANDMARK }
+        val thuyTrieuPerAllyDmg = remember(
+            combat.equippedRelics,
+            combat.activePowers,
+            combat.bonusSpellDamage,
+            combat.championId,
+            combat.starLevel
+        ) {
+            val tmpl = CardCatalog.getCard("card_thuy_trieu_mau")
+            CombatEngine.calculateFinalDamage(
+                baseDamage = maxOf(1, tmpl.effectValue),
+                card = tmpl,
+                state = combat,
+                sourceIsPlayer = true
+            )
         }
         val hasAllyTarget = remember(combat.playerBoard) {
             combat.playerBoard.any { it.template.type != CardType.LANDMARK }
         }
         HuyetThuatChoiceDialog(
-            unitCountOnBoard = boardUnitCount,
+            thuyTrieuPerAllyDmg = thuyTrieuPerAllyDmg,
             hasAllyTarget = hasAllyTarget,
             onChooseSpell = { chosenId ->
                 when (chosenId) {
@@ -2282,22 +2401,30 @@ fun CombatScreen(
                         dispatchTargetedCard(huyetCard, "card_thuong_vu_huyet_sac", null)
                         pendingHuyetThuatCard = null
                         pendingHuyetThuatSubSpell = null
+                        pendingMultiAllyIds = emptyList()
+                        thuyTrieuPickingFinalTarget = false
                     }
                     "card_ho_mau" -> {
                         if (hasAllyTarget) {
                             pendingHuyetThuatSubSpell = CardCatalog.getCard("card_ho_mau")
+                            pendingMultiAllyIds = emptyList()
+                            thuyTrieuPickingFinalTarget = false
                         } else {
                             dragWarningText = "Cần ít nhất 1 đồng minh trên bàn cho Hồ Máu!"
                         }
                     }
                     "card_thuy_trieu_mau" -> {
                         pendingHuyetThuatSubSpell = CardCatalog.getCard("card_thuy_trieu_mau")
+                        pendingMultiAllyIds = emptyList()
+                        thuyTrieuPickingFinalTarget = false
                     }
                 }
             },
             onDismiss = {
                 pendingHuyetThuatCard = null
                 pendingHuyetThuatSubSpell = null
+                pendingMultiAllyIds = emptyList()
+                thuyTrieuPickingFinalTarget = false
             }
         )
     }

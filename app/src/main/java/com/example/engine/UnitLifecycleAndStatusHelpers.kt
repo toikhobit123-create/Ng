@@ -15,21 +15,28 @@ internal fun cleanCombatUnitReferences(
 ): CombatState {
     val cleanAttackers = state.attackingUnitIds.filterNot { it == unitId }
     val cleanChallenges = state.challengedPairings.filter { (k, v) -> k != unitId && v != unitId }
+    val nextSelectedChallenger = if (state.selectedAttackerForChallenger == unitId) null else state.selectedAttackerForChallenger
+    val nextSelectedBlockEnemy = if (state.selectedEnemyAttackerForBlock == unitId) null else state.selectedEnemyAttackerForBlock
     return if (!state.blockCommitted || removeFromBlocksEvenIfCommitted) {
         val cleanPairings = state.blockPairings.filter { (k, v) -> k != unitId && v != unitId }
-        val cleanLocked = state.lockedBlockAttackerIds - unitId
+        val removedAttackers = state.blockPairings.filter { (k, v) -> k == unitId || v == unitId }.keys
+        val cleanLocked = state.lockedBlockAttackerIds - unitId - removedAttackers
         state.copy(
             attackingUnitIds = cleanAttackers,
             challengedPairings = cleanChallenges,
             blockPairings = cleanPairings,
-            lockedBlockAttackerIds = cleanLocked
+            lockedBlockAttackerIds = cleanLocked,
+            selectedAttackerForChallenger = nextSelectedChallenger,
+            selectedEnemyAttackerForBlock = nextSelectedBlockEnemy
         )
     } else {
         val cleanPairings = state.blockPairings.filter { (k, v) -> k != unitId && v != unitId }
         state.copy(
             attackingUnitIds = cleanAttackers,
             challengedPairings = cleanChallenges,
-            blockPairings = cleanPairings
+            blockPairings = cleanPairings,
+            selectedAttackerForChallenger = nextSelectedChallenger,
+            selectedEnemyAttackerForBlock = nextSelectedBlockEnemy
         )
     }
 }

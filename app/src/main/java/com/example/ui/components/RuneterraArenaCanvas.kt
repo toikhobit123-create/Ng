@@ -491,6 +491,8 @@ fun ArenaBoardNexusOverlay(
     oracleEnemyDelta: Int? = null,
     oracleProjectedPlayerHp: Int? = null,
     oraclePlayerDelta: Int? = null,
+    highlightEnemyNexus: Boolean = false,
+    highlightPlayerNexus: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -514,6 +516,7 @@ fun ArenaBoardNexusOverlay(
             hitDelta = enemyHitDelta,
             oracleProjectedHp = oracleProjectedEnemyHp,
             oracleDelta = oracleEnemyDelta,
+            isTargetHighlighted = highlightEnemyNexus,
             scaleDp = scaleDp,
             imgOffsetX = offsetX,
             imgOffsetY = offsetY,
@@ -541,6 +544,7 @@ fun ArenaBoardNexusOverlay(
             hitDelta = playerHitDelta,
             oracleProjectedHp = oracleProjectedPlayerHp,
             oracleDelta = oraclePlayerDelta,
+            isTargetHighlighted = highlightPlayerNexus,
             scaleDp = scaleDp,
             imgOffsetX = offsetX,
             imgOffsetY = offsetY,
@@ -570,6 +574,7 @@ private fun ArenaSingleNexusOverlay(
     hitDelta: Int,
     oracleProjectedHp: Int?,
     oracleDelta: Int?,
+    isTargetHighlighted: Boolean = false,
     scaleDp: Float,
     imgOffsetX: Dp,
     imgOffsetY: Dp,
@@ -623,12 +628,23 @@ private fun ArenaSingleNexusOverlay(
                         Modifier
                     }
                 )
+                .then(
+                    if (isTargetHighlighted) {
+                        Modifier.border(
+                            width = 2.dp,
+                            color = if (isEnemy) HextechGoldBright else ArcaneCyan,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .testTag(hpTestTag)
                 .semantics { contentDescription = descLabel }
                 .clickable(onClick = onClick)
         ) {
-            // Subtle damage pulse aura over the painted Nexus gem when taking damage
-            if (hitDelta > 0) {
+            // Subtle damage or targetable aura over the painted Nexus gem
+            if (hitDelta > 0 || isTargetHighlighted) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
@@ -636,7 +652,11 @@ private fun ArenaSingleNexusOverlay(
                         .clip(CircleShape)
                         .background(
                             Brush.radialGradient(
-                                colors = listOf(CrimsonNexus.copy(alpha = 0.65f), Color.Transparent)
+                                colors = when {
+                                    hitDelta > 0 -> listOf(CrimsonNexus.copy(alpha = 0.65f), Color.Transparent)
+                                    isEnemy -> listOf(HextechGoldBright.copy(alpha = 0.45f), Color.Transparent)
+                                    else -> listOf(ArcaneCyan.copy(alpha = 0.45f), Color.Transparent)
+                                }
                             )
                         )
                 )
@@ -658,9 +678,10 @@ private fun ArenaSingleNexusOverlay(
                         )
                     )
                     .border(
-                        width = 1.4.dp,
+                        width = if (isTargetHighlighted) 2.dp else 1.4.dp,
                         color = when {
                             hitDelta > 0 -> CrimsonNexus
+                            isTargetHighlighted -> if (isEnemy) HextechGoldBright else ArcaneCyan
                             isEnemy -> Color(0xFFB58638)
                             else -> Color(0xFFC49742)
                         },

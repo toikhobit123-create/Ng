@@ -1091,8 +1091,9 @@ internal object CombatResolutionEngine {
         state: CombatState,
         dmg: Int,
         logs: MutableList<String>,
-        fromPlayerSource: Boolean = false
-    ): CombatState = com.example.engine.dealDamageToPlayerNexus(state, dmg, logs, fromPlayerSource)
+        fromPlayerSource: Boolean = false,
+        capAtOneIfAtOne: Boolean = false
+    ): CombatState = com.example.engine.dealDamageToPlayerNexus(state, dmg, logs, fromPlayerSource, capAtOneIfAtOne)
 
     fun recordUnitDeathSideEffects(
         state: CombatState,

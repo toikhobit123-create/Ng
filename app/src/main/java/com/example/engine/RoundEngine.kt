@@ -491,6 +491,31 @@ internal object RoundEngine {
                     s = s.copy(playerHand = s.playerHand + watcher)
                     logs.add("Quyền Năng Băng Tộc (6★ - Vòng 5): Tạo 1 lá Thần Vệ Diệt Vong lên tay!")
                 }
+                if (!isGameStart && s.round >= 5 && s.starLevel >= 6) {
+                    val completedLandmarks = mutableListOf<UnitOnBoard>()
+                    val advancedBoard = mutableListOf<UnitOnBoard>()
+                    var advancedAny = false
+                    s.playerBoard.forEach { u ->
+                        if (u.template.type == CardType.LANDMARK && u.countdownRemaining > 0) {
+                            advancedAny = true
+                            val rem = u.countdownRemaining - 2
+                            if (rem <= 0) {
+                                completedLandmarks.add(u)
+                            } else {
+                                advancedBoard.add(u.copy(countdownRemaining = rem))
+                            }
+                        } else {
+                            advancedBoard.add(u)
+                        }
+                    }
+                    if (advancedAny) {
+                        s = s.copy(playerBoard = advancedBoard)
+                        completedLandmarks.forEach { lm ->
+                            s = SpellResolver.completeCountdownLandmark(s, lm, logs)
+                        }
+                        logs.add("Quyền Năng Băng Tộc (6★ - Vòng ${s.round}): Đẩy nhanh các Địa Danh đồng minh trên sân 2 vòng!")
+                    }
+                }
                 if (s.starLevel >= 2) {
                     val existingIdx = s.playerHand.indexOfFirst {
                         it.template.id == "card_manh_bang" && s.effectivePlayCost(it) > 0
@@ -684,6 +709,7 @@ internal object RoundEngine {
                 "champ_tryndamere" -> "card_tryndamere_battle_fury"
                 "champ_tahm_kench" -> "card_tahm_kench_bayou_brunch"
                 "champ_lissandra" -> "card_lissandra_entomb"
+                "champ_vladimir" -> "card_vladimir_truyen_mau"
                 else -> "card_flash_freeze"
             }
             s = s.copy(playerHand = s.playerHand + createHandInstance(CardCatalog.getCard(spellId), isFleeting = true))

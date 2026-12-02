@@ -594,6 +594,9 @@ internal fun BoxScope.TargetingAndDragOverlays(
     pendingTargetTemplateOverride: CardTemplate? = null,
     pendingFirstUnitId: String?,
     pendingMultiAllyCount: Int = 0,
+    thuyTrieuPerAllyDmg: Int = 1,
+    thuyTrieuPickingFinalTarget: Boolean = false,
+    onToggleThuyTrieuTargetStep: () -> Unit = {},
     currentDrag: ActiveDragState?,
     inspectedHandCard: HandCardInstance?,
     dragWarningText: String?,
@@ -640,22 +643,29 @@ internal fun BoxScope.TargetingAndDragOverlays(
             activeTargetTemplate?.effectType == CardEffectType.VLADIMIR_CRIMSON_PACT ->
             "Đã chọn $pendingMultiAllyCount đồng minh — Chọn đồng minh bất kỳ rồi bấm KẺ ĐỊCH cho $pendingName"
         activePendingCard != null &&
+            activeTargetTemplate?.effectType == CardEffectType.THUY_TRIEU_MAU &&
+            !thuyTrieuPickingFinalTarget ->
+            "Đã chọn $pendingMultiAllyCount đồng minh (${pendingMultiAllyCount * thuyTrieuPerAllyDmg} ST) — Chọn thêm đồng minh hoặc chọn Địch / Nhà Chính"
+        activePendingCard != null &&
+            activeTargetTemplate?.effectType == CardEffectType.THUY_TRIEU_MAU ->
+            "Gây ${pendingMultiAllyCount * thuyTrieuPerAllyDmg} ST lên 1 mục tiêu bất kỳ & Nhà Chính bạn — Chọn Quân hoặc Nhà Chính"
+        activePendingCard != null &&
             activePendingSpec?.targetType == TargetType.UNIT_PAIR &&
-            activeTargetTemplate?.effectType == CardEffectType.SACRIFICE_DAMAGE &&
+            activeTargetTemplate.effectType == CardEffectType.SACRIFICE_DAMAGE &&
             pendingFirstUnitId == null ->
             "Chọn ĐỒNG MINH để hy sinh cho $pendingName"
         activePendingCard != null &&
             activePendingSpec?.targetType == TargetType.UNIT_PAIR &&
-            activeTargetTemplate?.effectType == CardEffectType.SACRIFICE_DAMAGE ->
+            activeTargetTemplate.effectType == CardEffectType.SACRIFICE_DAMAGE ->
             "Chọn KẺ ĐỊCH gây sát thương cho $pendingName"
         activePendingCard != null &&
             activePendingSpec?.targetType == TargetType.UNIT_PAIR &&
-            activeTargetTemplate?.effectType == CardEffectType.QUAN_DOAN_THIET_GIAP_SKILL &&
+            activeTargetTemplate.effectType == CardEffectType.QUAN_DOAN_THIET_GIAP_SKILL &&
             pendingFirstUnitId == null ->
             "Chọn 1 ĐỒNG MINH nhận 3 sát thương cho $pendingName"
         activePendingCard != null &&
             activePendingSpec?.targetType == TargetType.UNIT_PAIR &&
-            activeTargetTemplate?.effectType == CardEffectType.QUAN_DOAN_THIET_GIAP_SKILL ->
+            activeTargetTemplate.effectType == CardEffectType.QUAN_DOAN_THIET_GIAP_SKILL ->
             "Chọn 1 KẺ ĐỊCH nhận 3 sát thương cho $pendingName"
         activePendingCard != null &&
             activeTargetTemplate?.effectType == CardEffectType.ACQUIRED_TASTE_CAPTURE ->
@@ -672,6 +682,14 @@ internal fun BoxScope.TargetingAndDragOverlays(
             "Chọn KẺ ĐỊCH đối đầu cho $pendingName"
         activePendingCard != null && activeTargetTemplate?.requiresAllySacrificeOnPlay == true ->
             "Chọn 1 ĐỒNG MINH để hy sinh khi triệu hồi $pendingName"
+        activePendingCard != null &&
+            activeTargetTemplate?.effectType == CardEffectType.VLADIMIR_CHAMPION_SPELL &&
+            pendingFirstUnitId == null ->
+            "Chọn ĐỒNG MINH 1 (nhận 1 sát thương) cho $pendingName"
+        activePendingCard != null &&
+            activeTargetTemplate?.effectType == CardEffectType.VLADIMIR_CHAMPION_SPELL &&
+            pendingFirstUnitId != null ->
+            "Đã chọn 1/2 — Chọn ĐỒNG MINH 2 (nhận +2|+2 vòng này) cho $pendingName"
         isPendingTwoAllyTarget && pendingFirstUnitId == null ->
             "Chọn ĐỒNG MINH 1 (đi Bắt Giữ) cho $pendingName"
         isPendingTwoAllyTarget && pendingFirstUnitId != null ->
@@ -752,6 +770,17 @@ internal fun BoxScope.TargetingAndDragOverlays(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (activePendingCard != null && activeTargetTemplate?.effectType == CardEffectType.THUY_TRIEU_MAU) {
+                            CompactBannerActionChip(
+                                label = if (thuyTrieuPickingFinalTarget) "Chọn Đồng Minh" else "Chọn Mục Tiêu",
+                                containerColor = if (thuyTrieuPickingFinalTarget) Color(0xFF1F4B6E) else Color(0xFF4C1D95),
+                                contentColor = ParchmentWhite,
+                                borderColor = if (thuyTrieuPickingFinalTarget) ArcaneCyan.copy(alpha = 0.7f) else HextechGold.copy(alpha = 0.8f),
+                                fontSize = chipTextSize,
+                                testTag = "thuy_trieu_target_step_button",
+                                onClick = onToggleThuyTrieuTargetStep
+                            )
+                        }
                         if (isPendingTwoTargetFrostbite && pendingFirstUnitId != null && activePendingCard != null) {
                             CompactBannerActionChip(
                                 label = "Chỉ Đóng Băng 1",

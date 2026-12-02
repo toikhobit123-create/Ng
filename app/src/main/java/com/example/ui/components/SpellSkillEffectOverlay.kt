@@ -134,7 +134,8 @@ private fun visualStyleFor(card: CardTemplate): SpellVisualStyle = when {
         card.effectType == CardEffectType.HUYET_THUAT_CHOICE ||
         card.effectType == CardEffectType.THUONG_VU_HUYET_SAC ||
         card.effectType == CardEffectType.HO_MAU ||
-        card.effectType == CardEffectType.THUY_TRIEU_MAU -> SpellVisualStyle.ARCANE_PROJECTILE
+        card.effectType == CardEffectType.THUY_TRIEU_MAU ||
+        card.effectType == CardEffectType.VLADIMIR_CHAMPION_SPELL -> SpellVisualStyle.ARCANE_PROJECTILE
 
     card.effectType == CardEffectType.STUN_TARGET ||
         card.effectType == CardEffectType.RECALL_OR_STUN -> SpellVisualStyle.TEMPEST_LIGHTNING
@@ -168,7 +169,8 @@ private fun accentColorFor(card: CardTemplate, style: SpellVisualStyle, sourceIs
             card.effectType == CardEffectType.HUYET_THUAT_CHOICE ||
             card.effectType == CardEffectType.THUONG_VU_HUYET_SAC ||
             card.effectType == CardEffectType.HO_MAU ||
-            card.effectType == CardEffectType.THUY_TRIEU_MAU -> CrimsonNexus
+            card.effectType == CardEffectType.THUY_TRIEU_MAU ||
+            card.effectType == CardEffectType.VLADIMIR_CHAMPION_SPELL -> CrimsonNexus
         !sourceIsPlayer -> CrimsonNexus
         else -> Color(0xFF38BDF8)
     }

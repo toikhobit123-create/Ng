@@ -1863,7 +1863,13 @@ internal fun resolveSingleSpellEffect(
         CardEffectType.THUONG_VU_HUYET_SAC -> {
             val selfNexusDmg = dmg
             if (sourceIsPlayer) {
-                s = CombatResolutionEngine.dealDamageToPlayerNexus(s, selfNexusDmg, logs, fromPlayerSource = true)
+                s = CombatResolutionEngine.dealDamageToPlayerNexus(
+                    s,
+                    selfNexusDmg,
+                    logs,
+                    fromPlayerSource = true,
+                    capAtOneIfAtOne = true
+                )
                 val handSizeBefore = s.playerHand.size
                 s = RoundEngine.drawPlayerCard(s, activeRng)
                 if (s.playerHand.size > handSizeBefore) {
@@ -1890,7 +1896,13 @@ internal fun resolveSingleSpellEffect(
             } else {
                 val selfNexusDmg = dmg
                 if (sourceIsPlayer) {
-                    s = CombatResolutionEngine.dealDamageToPlayerNexus(s, selfNexusDmg, logs, fromPlayerSource = true)
+                    s = CombatResolutionEngine.dealDamageToPlayerNexus(
+                        s,
+                        selfNexusDmg,
+                        logs,
+                        fromPlayerSource = true,
+                        capAtOneIfAtOne = true
+                    )
                 } else {
                     s = CombatResolutionEngine.dealDamageToEnemyNexus(s, selfNexusDmg, logs)
                 }
@@ -1925,70 +1937,192 @@ internal fun resolveSingleSpellEffect(
             }
         }
         CardEffectType.THUY_TRIEU_MAU -> {
-            val unitCount = (s.playerBoard + s.enemyBoard).count { it.template.type != CardType.LANDMARK }
-            val totalDmg = calculateFinalDamage(unitCount * maxOf(1, card.effectValue), card, s, sourceIsPlayer, bonusDmg)
-            val resolvedTarget = targetUnitId?.takeIf { it.isNotBlank() }
+            val parts = targetUnitId?.split("|") ?: emptyList()
+            val allyIds = if (parts.size >= 2) {
+                parts[0].split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            } else {
+                emptyList()
+            }
+            val resolvedTarget = (if (parts.size >= 2) parts[1] else parts.firstOrNull())
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
                 ?: if (sourceIsPlayer) "ENEMY_NEXUS" else "PLAYER_NEXUS"
-            var resolvedAnyTarget = false
-            when (resolvedTarget) {
-                "ENEMY_NEXUS", "NEXUS" -> {
-                    if (sourceIsPlayer || resolvedTarget == "ENEMY_NEXUS") {
-                        s = CombatResolutionEngine.dealDamageToEnemyNexus(s, totalDmg, logs)
-                        resolvedAnyTarget = true
-                    } else {
-                        s = CombatResolutionEngine.dealDamageToPlayerNexus(s, totalDmg, logs, fromPlayerSource = false)
-                        resolvedAnyTarget = true
+
+            val perAllyDmg = calculateFinalDamage(maxOf(1, card.effectValue), card, s, sourceIsPlayer, bonusDmg)
+            var liveAlliesHit = 0
+            allyIds.forEach { allyId ->
+                val allyBoard = if (sourceIsPlayer) s.playerBoard else s.enemyBoard
+                val liveAlly = allyBoard.find { it.instanceId == allyId && it.template.type != CardType.LANDMARK }
+                if (liveAlly != null) {
+                    if (sourceIsPlayer) {
+                        s = triggerFatedOnTarget(s, allyId, sourceIsPlayer = true, logs = logs)
                     }
-                }
-                "PLAYER_NEXUS" -> {
-                    s = CombatResolutionEngine.dealDamageToPlayerNexus(s, totalDmg, logs, fromPlayerSource = sourceIsPlayer)
-                    resolvedAnyTarget = true
-                }
-                else -> {
-                    val onEnemy = s.enemyBoard.any { it.instanceId == resolvedTarget && it.template.type != CardType.LANDMARK }
-                    val onPlayer = s.playerBoard.any { it.instanceId == resolvedTarget && it.template.type != CardType.LANDMARK }
-                    if (onEnemy) {
-                        if (!sourceIsPlayer) {
-                            s = triggerFatedOnTarget(s, resolvedTarget, sourceIsPlayer = false, logs = logs)
-                        }
-                        s = CombatResolutionEngine.damageUnit(
-                            state = s,
-                            unitId = resolvedTarget,
-                            isEnemy = true,
-                            damage = totalDmg,
-                            isSpell = true,
-                            fromAllyEffect = !sourceIsPlayer,
-                            logs = logs,
-                            rng = activeRng
-                        )
-                        resolvedAnyTarget = true
-                    } else if (onPlayer) {
-                        if (sourceIsPlayer) {
-                            s = triggerFatedOnTarget(s, resolvedTarget, sourceIsPlayer = true, logs = logs)
-                        }
-                        s = CombatResolutionEngine.damageUnit(
-                            state = s,
-                            unitId = resolvedTarget,
-                            isEnemy = false,
-                            damage = totalDmg,
-                            isSpell = true,
-                            fromAllyEffect = sourceIsPlayer,
-                            logs = logs,
-                            rng = activeRng
-                        )
-                        resolvedAnyTarget = true
-                    } else {
-                        logs.add("${card.name} bị mất mục tiêu nên vô hiệu!")
-                    }
+                    s = CombatResolutionEngine.damageUnit(
+                        state = s,
+                        unitId = allyId,
+                        isEnemy = !sourceIsPlayer,
+                        damage = perAllyDmg,
+                        isSpell = true,
+                        fromAllyEffect = true,
+                        logs = logs,
+                        rng = activeRng
+                    )
+                    liveAlliesHit++
                 }
             }
-            if (resolvedAnyTarget) {
-                if (sourceIsPlayer) {
-                    s = CombatResolutionEngine.dealDamageToPlayerNexus(s, totalDmg, logs, fromPlayerSource = true)
-                } else {
-                    s = CombatResolutionEngine.dealDamageToEnemyNexus(s, totalDmg, logs)
+
+            val totalDmg = liveAlliesHit * perAllyDmg
+            if (liveAlliesHit == 0 || totalDmg <= 0) {
+                logs.add("${card.name}: Không có đồng minh hợp lệ được chọn nên không gây sát thương.")
+            } else {
+                var resolvedAnyTarget = false
+                when (resolvedTarget) {
+                    "ENEMY_NEXUS", "NEXUS" -> {
+                        if (sourceIsPlayer || resolvedTarget == "ENEMY_NEXUS") {
+                            s = CombatResolutionEngine.dealDamageToEnemyNexus(s, totalDmg, logs)
+                        } else {
+                            s = CombatResolutionEngine.dealDamageToPlayerNexus(
+                                s,
+                                totalDmg,
+                                logs,
+                                fromPlayerSource = false
+                            )
+                        }
+                        resolvedAnyTarget = true
+                    }
+                    "PLAYER_NEXUS" -> {
+                        s = CombatResolutionEngine.dealDamageToPlayerNexus(
+                            s,
+                            totalDmg,
+                            logs,
+                            fromPlayerSource = sourceIsPlayer,
+                            capAtOneIfAtOne = sourceIsPlayer
+                        )
+                        resolvedAnyTarget = true
+                    }
+                    else -> {
+                        val onEnemy = s.enemyBoard.any { it.instanceId == resolvedTarget && it.template.type != CardType.LANDMARK }
+                        val onPlayer = s.playerBoard.any { it.instanceId == resolvedTarget && it.template.type != CardType.LANDMARK }
+                        if (onEnemy) {
+                            if (!sourceIsPlayer) {
+                                s = triggerFatedOnTarget(s, resolvedTarget, sourceIsPlayer = false, logs = logs)
+                            }
+                            s = CombatResolutionEngine.damageUnit(
+                                state = s,
+                                unitId = resolvedTarget,
+                                isEnemy = true,
+                                damage = totalDmg,
+                                isSpell = true,
+                                fromAllyEffect = !sourceIsPlayer,
+                                logs = logs,
+                                rng = activeRng
+                            )
+                            resolvedAnyTarget = true
+                        } else if (onPlayer) {
+                            if (sourceIsPlayer) {
+                                s = triggerFatedOnTarget(s, resolvedTarget, sourceIsPlayer = true, logs = logs)
+                            }
+                            s = CombatResolutionEngine.damageUnit(
+                                state = s,
+                                unitId = resolvedTarget,
+                                isEnemy = false,
+                                damage = totalDmg,
+                                isSpell = true,
+                                fromAllyEffect = sourceIsPlayer,
+                                logs = logs,
+                                rng = activeRng
+                            )
+                            resolvedAnyTarget = true
+                        } else {
+                            logs.add("${card.name} bị mất mục tiêu nên vẫn gây sát thương đồng minh và Nhà Chính.")
+                        }
+                    }
                 }
-                logs.add("${card.name}: Gây $totalDmg sát thương (theo $unitCount bài quân) lên mục tiêu và $totalDmg sát thương lên Nhà Chính!")
+                if ((resolvedAnyTarget || liveAlliesHit > 0) && s.playerWon == null) {
+                    if (sourceIsPlayer) {
+                        s = CombatResolutionEngine.dealDamageToPlayerNexus(
+                            s,
+                            totalDmg,
+                            logs,
+                            fromPlayerSource = true,
+                            capAtOneIfAtOne = true
+                        )
+                    } else {
+                        s = CombatResolutionEngine.dealDamageToEnemyNexus(s, totalDmg, logs)
+                    }
+                    logs.add("${card.name}: Gây $perAllyDmg ST lên $liveAlliesHit đồng minh, $totalDmg ST lên mục tiêu và $totalDmg ST lên Nhà Chính!")
+                }
+            }
+        }
+        CardEffectType.VLADIMIR_CHAMPION_SPELL -> {
+            val parts = targetUnitId?.split("|") ?: emptyList()
+            val allyBoard = if (sourceIsPlayer) s.playerBoard else s.enemyBoard
+            val nonLandmarkAllies = allyBoard.filter { it.template.type != CardType.LANDMARK }
+            val damagedAlly = parts.getOrNull(0)?.trim()?.let { id ->
+                nonLandmarkAllies.find { it.instanceId == id }
+            } ?: if (targetUnitId == null && nonLandmarkAllies.size >= 2) {
+                nonLandmarkAllies.maxByOrNull { it.health }
+            } else null
+            val buffedAlly = parts.getOrNull(1)?.trim()?.let { id ->
+                nonLandmarkAllies.find { it.instanceId == id && it.instanceId != damagedAlly?.instanceId }
+            } ?: if (targetUnitId == null && damagedAlly != null) {
+                nonLandmarkAllies.filter { it.instanceId != damagedAlly.instanceId }.maxByOrNull { it.effectivePower }
+            } else null
+
+            if (damagedAlly != null && buffedAlly != null) {
+                if (sourceIsPlayer) {
+                    s = triggerFatedOnTarget(s, damagedAlly.instanceId, sourceIsPlayer = true, logs = logs)
+                    s = triggerFatedOnTarget(s, buffedAlly.instanceId, sourceIsPlayer = true, logs = logs)
+                }
+                val allyDmg = maxOf(1, dmg)
+                s = CombatResolutionEngine.damageUnit(
+                    state = s,
+                    unitId = damagedAlly.instanceId,
+                    isEnemy = !sourceIsPlayer,
+                    damage = allyDmg,
+                    isSpell = true,
+                    fromAllyEffect = true,
+                    logs = logs,
+                    rng = activeRng
+                )
+                val liveBoard = if (sourceIsPlayer) s.playerBoard else s.enemyBoard
+                val liveBuffed = liveBoard.find { it.instanceId == buffedAlly.instanceId && it.template.type != CardType.LANDMARK }
+                if (liveBuffed != null) {
+                    val nextPow = s.roundTempPowerBuffs + (liveBuffed.instanceId to ((s.roundTempPowerBuffs[liveBuffed.instanceId] ?: 0) + 2))
+                    val nextHp = s.roundTempHealthBuffs + (liveBuffed.instanceId to ((s.roundTempHealthBuffs[liveBuffed.instanceId] ?: 0) + 2))
+                    val updatedBoard = liveBoard.map { u ->
+                        if (u.instanceId == liveBuffed.instanceId) {
+                            RoundEngine.applyPluckyPoroEmpowerment(
+                                u.copy(
+                                    power = u.power + 2,
+                                    health = u.health + 2,
+                                    maxHealth = u.maxHealth + 2
+                                )
+                            )
+                        } else u
+                    }
+                    s = if (sourceIsPlayer) {
+                        s.copy(playerBoard = updatedBoard, roundTempPowerBuffs = nextPow, roundTempHealthBuffs = nextHp)
+                    } else {
+                        s.copy(enemyBoard = updatedBoard, roundTempPowerBuffs = nextPow, roundTempHealthBuffs = nextHp)
+                    }
+                    if (!sourceIsPlayer) {
+                        s = grantEnemyRoyalStrengthIfEligible(s, liveBuffed.instanceId, logs)
+                    }
+                    logs.add("${card.name}: Gây $allyDmg sát thương lên ${damagedAlly.template.name} và trao +2|+2 cho ${liveBuffed.template.name} trong vòng này!")
+                } else {
+                    logs.add("${card.name}: Gây $allyDmg sát thương lên ${damagedAlly.template.name}.")
+                }
+            } else {
+                logs.add("${card.name} không đủ 2 đồng minh khác nhau nên không thể gây sát thương và tăng chỉ số.")
+            }
+            if (sourceIsPlayer) {
+                val vladCopy = RoundEngine.createHandInstance(CardCatalog.getCard("card_vladimir"), isFleeting = false, isCreated = true)
+                val pile = s.playerDrawPile.toMutableList().apply {
+                    add(if (isEmpty()) 0 else activeRng.nextInt(size + 1), vladCopy)
+                }
+                s = s.copy(playerDrawPile = pile)
+                logs.add("${card.name} tạo 1 lá Vladimir trong bộ bài!")
             }
         }
         else -> {}

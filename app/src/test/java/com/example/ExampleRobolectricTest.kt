@@ -2509,6 +2509,271 @@ class ExampleRobolectricTest {
       useUnmergedTree = true
     )[0].assertIsDisplayed()
   }
+
+  @Test
+  fun `vladimirSkipsPlaySkillTargetingWhenNoAlliesOnBoard`() {
+    val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+    val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+    val vladHand = com.example.model.HandCardInstance(
+      instanceId = "hc_vlad",
+      template = CardCatalog.getCard("card_vladimir"),
+      effectiveCost = 5
+    )
+    val enemyUnit = UnitOnBoard(
+      instanceId = "e1",
+      template = CardCatalog.getCard("card_badgerbear"),
+      ownerIsPlayer = false,
+      power = 4,
+      health = 4,
+      maxHealth = 4,
+      keywords = emptySet()
+    )
+    val state = CombatState(
+      encounterNode = node,
+      adventure = adv,
+      championId = "champ_vladimir",
+      starLevel = 2,
+      equippedRelics = emptyList(),
+      activePowers = emptyList(),
+      mutators = emptyList(),
+      round = 5,
+      playerNexusHp = 30,
+      playerMaxHp = 30,
+      enemyNexusHp = 20,
+      enemyMaxHp = 20,
+      playerMana = 5,
+      playerMaxMana = 5,
+      playerHand = listOf(vladHand),
+      playerBoard = emptyList(),
+      enemyBoard = listOf(enemyUnit),
+      phase = CombatPhase.MAIN_ACTION_PHASE,
+      priorityHolder = PriorityHolder.PLAYER
+    )
+
+    var playedCardId: String? = null
+    var playedTargetId: String? = "SENTINEL"
+
+    composeTestRule.setContent {
+      PathOfChampionsTheme {
+        Box(modifier = Modifier.size(width = 850.dp, height = 390.dp)) {
+          com.example.ui.screens.CombatScreen(
+            combat = state,
+            revivesRemaining = 1,
+            onPlayCard = {},
+            onPlayTargetedCard = { cardId, targetId ->
+              playedCardId = cardId
+              playedTargetId = targetId
+            },
+            onEnterAttack = {},
+            onCancelAttack = {},
+            onToggleAttacker = {},
+            onCommitAttack = {},
+            onSelectEnemyAttackerForBlock = {},
+            onAssignBlocker = { _, _ -> },
+            onRemoveBlocker = {},
+            onCommitBlock = {},
+            onResolveStack = {},
+            onPassTurn = {},
+            onVictoryContinue = {},
+            onUseRevive = {},
+            onAcceptDefeat = {},
+            onAbandonRun = {}
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Expand hand and drag Vladimir onto battlefield with no allies -> plays directly with null target (no skill prompt)
+    composeTestRule.onNodeWithTag("hand_card_card_vladimir").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("hand_card_card_vladimir").performTouchInput {
+      val start = center
+      down(start)
+      moveTo(Offset(start.x - 160f, start.y - 180f))
+      up()
+    }
+    composeTestRule.waitForIdle()
+
+    assertEquals("hc_vlad", playedCardId)
+    assertEquals(null, playedTargetId)
+    assertEquals(
+      0,
+      composeTestRule.onAllNodesWithText("Chọn đồng minh bất kỳ", substring = true).fetchSemanticsNodes().size
+    )
+  }
+
+  @Test
+  fun `hoMauCanTargetDefendingBlockerInCombatDeclareBlockPhase`() {
+    val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+    val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+    val huyetThuat = com.example.model.HandCardInstance(
+      instanceId = "hc_ht",
+      template = CardCatalog.getCard("card_huyet_thuat"),
+      effectiveCost = 0
+    )
+    val enemyAtk = UnitOnBoard("e_atk", CardCatalog.getCard("card_badgerbear"), false, 4, 4, 4, emptySet())
+    val playerBlk = UnitOnBoard("p_blk", CardCatalog.getCard("card_huyet_do"), true, 2, 3, 3, emptySet())
+    val state = CombatState(
+      encounterNode = node,
+      adventure = adv,
+      championId = "champ_vladimir",
+      starLevel = 2,
+      equippedRelics = emptyList(),
+      activePowers = emptyList(),
+      mutators = emptyList(),
+      round = 2,
+      playerNexusHp = 25,
+      playerMaxHp = 30,
+      enemyNexusHp = 20,
+      enemyMaxHp = 20,
+      playerMana = 2,
+      playerMaxMana = 2,
+      playerHand = listOf(huyetThuat),
+      playerBoard = listOf(playerBlk),
+      enemyBoard = listOf(enemyAtk),
+      phase = CombatPhase.COMBAT_DECLARE_BLOCK_PHASE,
+      priorityHolder = PriorityHolder.PLAYER,
+      playerInitiatedCombat = false,
+      blockCommitted = false,
+      attackingUnitIds = listOf("e_atk"),
+      blockPairings = mapOf("e_atk" to "p_blk")
+    )
+
+    var playedTargetId: String? = null
+    composeTestRule.setContent {
+      PathOfChampionsTheme {
+        Box(modifier = Modifier.size(width = 850.dp, height = 390.dp)) {
+          com.example.ui.screens.CombatScreen(
+            combat = state,
+            revivesRemaining = 1,
+            onPlayCard = {},
+            onPlayTargetedCard = { _, targetId -> playedTargetId = targetId },
+            onEnterAttack = {},
+            onCancelAttack = {},
+            onToggleAttacker = {},
+            onCommitAttack = {},
+            onSelectEnemyAttackerForBlock = {},
+            onAssignBlocker = { _, _ -> },
+            onRemoveBlocker = {},
+            onCommitBlock = {},
+            onResolveStack = {},
+            onPassTurn = {},
+            onVictoryContinue = {},
+            onUseRevive = {},
+            onAcceptDefeat = {},
+            onAbandonRun = {}
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Expand hand -> click Huyết Thuật -> Confirm Play -> choose Hồ Máu -> click blocking unit p_blk
+    composeTestRule.onNodeWithTag("hand_card_card_huyet_thuat").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("hand_card_card_huyet_thuat").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("confirm_play_card_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("huyet_thuat_choice_card_ho_mau").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("board_unit_p_blk").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals("card_ho_mau|p_blk", playedTargetId)
+  }
+
+  @Test
+  fun `thuyTrieuMauMultiSelectsAlliesAndTargetsAnyTargetInUi`() {
+    val adv = AdventureCatalog.getAdventure("adv_demacia_outskirts")
+    val node = adv.mapNodes.first { it.id == "d_fight_1a" }
+    val huyetThuat = com.example.model.HandCardInstance(
+      instanceId = "hc_ht",
+      template = CardCatalog.getCard("card_huyet_thuat"),
+      effectiveCost = 0
+    )
+    val ally1 = UnitOnBoard("a1", CardCatalog.getCard("card_badgerbear"), true, 4, 5, 5, emptySet())
+    val ally2 = UnitOnBoard("a2", CardCatalog.getCard("card_huyet_do"), true, 2, 4, 4, emptySet())
+    val enemy1 = UnitOnBoard("e1", CardCatalog.getCard("card_cithria"), false, 2, 5, 5, emptySet())
+    val state = CombatState(
+      encounterNode = node,
+      adventure = adv,
+      championId = "champ_vladimir",
+      starLevel = 2,
+      equippedRelics = listOf(CardCatalog.getRelic("R0017")), // Luden's Tempest (+1 spell dmg)
+      activePowers = emptyList(),
+      mutators = emptyList(),
+      round = 3,
+      playerNexusHp = 25,
+      playerMaxHp = 30,
+      enemyNexusHp = 20,
+      enemyMaxHp = 20,
+      playerMana = 3,
+      playerMaxMana = 3,
+      playerHand = listOf(huyetThuat),
+      playerBoard = listOf(ally1, ally2),
+      enemyBoard = listOf(enemy1),
+      phase = CombatPhase.MAIN_ACTION_PHASE,
+      priorityHolder = PriorityHolder.PLAYER
+    )
+
+    var playedTargetId: String? = null
+    composeTestRule.setContent {
+      PathOfChampionsTheme {
+        Box(modifier = Modifier.size(width = 850.dp, height = 390.dp)) {
+          com.example.ui.screens.CombatScreen(
+            combat = state,
+            revivesRemaining = 1,
+            onPlayCard = {},
+            onPlayTargetedCard = { _, targetId -> playedTargetId = targetId },
+            onEnterAttack = {},
+            onCancelAttack = {},
+            onToggleAttacker = {},
+            onCommitAttack = {},
+            onSelectEnemyAttackerForBlock = {},
+            onAssignBlocker = { _, _ -> },
+            onRemoveBlocker = {},
+            onCommitBlock = {},
+            onResolveStack = {},
+            onPassTurn = {},
+            onVictoryContinue = {},
+            onUseRevive = {},
+            onAcceptDefeat = {},
+            onAbandonRun = {}
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("hand_card_card_huyet_thuat").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("hand_card_card_huyet_thuat").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("confirm_play_card_button").performClick()
+    composeTestRule.waitForIdle()
+
+    // Dialog shows per-ally Luden-boosted damage (2 ST / quân)
+    composeTestRule.onNodeWithText("Chọn đồng minh: 2 ST / quân", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("huyet_thuat_choice_card_thuy_trieu_mau").performClick()
+    composeTestRule.waitForIdle()
+
+    // Select 2 allies -> prompt shows "2 đồng minh (4 ST)"
+    composeTestRule.onNodeWithTag("board_unit_a1").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("board_unit_a2").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Đã chọn 2 đồng minh (4 ST)", substring = true, useUnmergedTree = true).assertIsDisplayed()
+
+    // Toggle to final-target step and click Enemy Nexus chip -> dispatches "card_thuy_trieu_mau|a1,a2|ENEMY_NEXUS"
+    composeTestRule.onNodeWithTag("thuy_trieu_target_step_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("target_enemy_nexus_button").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals("card_thuy_trieu_mau|a1,a2|ENEMY_NEXUS", playedTargetId)
+  }
 }
 
 
